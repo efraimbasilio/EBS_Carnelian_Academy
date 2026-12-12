@@ -15,6 +15,9 @@ coverage/
 # Local verification reports (scripts/verify-m01.ps1)
 /artifacts/
 
+# Local copy of the project's Google Drive documents (may contain confidential school data)
+/_Carnelian Academy/
+
 # React / Vite / Node
 node_modules/
 dist/

@@ -29,6 +29,7 @@ These rules apply to both Codex and Claude Code. `CLAUDE.md` imports this file; 
 - Developer: implement only authorized changes, add appropriate automated tests, run relevant checks, and update documentation. Milestone completion requires automated testing and current documentation; a single completed task does not complete its milestone.
 - Reviewer: use `.agents/skills/carnelian-code-guardian/SKILL.md` for requested Carnelian code reviews. Inspect changes and report evidence; do not modify application code or automatically fix findings.
 - Keep development and review separate. Use a separate reviewer session/person from the author for independent review. An author's self-check is not independent approval; never approve your own work.
+- Agent roles (architect, coding, QA, security) follow decision D016 in `docs/decisions.md`. Task and review prompts are written from the templates in `docs/agent-prompts/`. The architect session does not write application code and does not review or approve work.
 - Review recommendations are advisory. Even PASS requires the owner's manual approval before any Git commit or merge.
 
 See `docs/code-review-process.md` for invocation, findings, verdicts, and re-review.

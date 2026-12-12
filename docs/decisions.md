@@ -310,3 +310,40 @@ Status: **APPROVED — LOCAL DEVELOPMENT** (M01-T04, 2026-11-23; approval explic
 - The policy exposes actual GET responses to the configured origins and handles OPTIONS preflights requesting GET. Actual non-GET responses and preflights requesting another method receive no allow-origin header. The policy grants no credential permission and is absent in Production. CORS controls whether browsers expose responses to another origin. Server-side routing and authorization determine which requests the API serves.
 - Alternative rejected: a Vite dev-server proxy. Proxying to the self-signed development HTTPS endpoint would need TLS verification disabled in the proxy (`secure: false`), and it would hide the real cross-origin behavior the frontend will face.
 - Production CORS, hosting topology (same-origin hosting or a reverse proxy), and HTTPS certificates are deferred to the deployment/security foundation work and are not approved by this decision.
+
+## D013 - Single repository for backend and frontend
+
+Status: **APPROVED** (repository owner, in chat, 2026-12-11).
+
+- The API (`backend/`) and the web application (`frontend/carnelian-academy-web`) stay in this one repository. This replaces the two-repository plan (`carnelian-api` and `carnelian-web`) in the Drive "Build Milestones v1.0" M01 scope.
+- The projects remain independently buildable and testable. The REST/JSON and OpenAPI contract stays the boundary between them.
+
+## D014 - Phase 1 roadmap and limited first release
+
+Status: **APPROVED** (repository owner, in chat, 2026-12-11). Planning decision only; it approves no business rule.
+
+- The repository follows the Drive "Phase 1 Build Milestones v1.0" roadmap, M00 to M15. Milestone documents are added under `docs/milestones/` as each milestone starts.
+- Because only the M01 foundation exists and the remaining estimate is about 22–35 weeks at up to 14 hours a week, the proposal targets (December 2026 prototype, January 2027 UAT, February–March 2027 early-enrollment readiness) are re-forecast:
+  - **First release, before early enrollment:** M02 Identity & Access, M03 Academic Setup, M04 Student Master, M05 Guardians & Contacts, M06 Previous School, M07 Enrollment Workflow.
+  - **Remaining Phase 1, before SY 2027–2028 opens:** M08–M15 (fees, assessments, cashiering and ledger, Statement of Account and reports, data import, security and backups, UAT, production handover).
+- These dates are forecasts, not contract dates. The school must be told of the re-forecast. No production use or real student data before PPG-001 closes and UAT passes.
+- Rule-dependent features stay blocked until the matching M00 decisions (DEC-001 to DEC-015) are approved in writing; see `docs/project-status.md`.
+
+## D015 - Supported .NET LTS upgrade before M02
+
+Status: **APPROVED — ORDER OF WORK** (repository owner, in chat, 2026-12-11).
+
+- The move from unsupported .NET 8 / EF Core 8 to a supported .NET LTS version with compatible EF Core and packages is done as M01-T07, before M02 starts.
+- This decision sets the order of work only. The target version, package changes, and verification are defined and approved in M01-T07. PPG-001 remains **OPEN and BLOCKING** until that work is completed and independently reviewed.
+## D016 - Agent roles: architect, coding, QA, and security
+
+Status: **APPROVED — WORKING PROCESS** (repository owner, in chat, 2026-12-11). Extends the developer/reviewer separation in `AGENTS.md`; it does not replace Code Guardian or the owner's manual Git approval.
+
+- **Architect** (one dedicated Claude Code session): splits milestones into tasks, writes each task prompt from the templates in `docs/agent-prompts/`, keeps `docs/decisions.md`, `docs/milestones/`, and `docs/project-status.md` current, and raises open blockers before each task. The architect session does not write application code, tests, or migrations, and does not review or approve any work.
+- **Coding agent** (Codex or a new Claude Code session): implements one approved task from its prompt, adds tests, runs the verification runner, updates documentation, and stops at the review boundary.
+- **Code Guardian review** (new session, not the author): the required independent review for every task, as in `docs/code-review-process.md`.
+- **QA agent** (new session, not the author): checks the task against its acceptance criteria with test evidence. Required when the task changes user-visible behavior; the task prompt states whether it applies.
+- **Security agent** (new session, not the author): checks the task against applicable OWASP ASVS Level 2 controls. Required when the task touches authentication, authorization, personal or payment data, input handling, configuration, secrets, dependencies, or deployment; the task prompt states whether it applies.
+- QA and security agents are read-only and follow the Code Guardian review boundary, severity levels, and PASS / PASS WITH WARNINGS / BLOCK criteria. Their finding IDs use the prefixes `QA-` and `SEC-`.
+- Order: owner approves the task prompt, coding agent implements, Code Guardian reviews, then QA and security reviews where required. Findings go back to a coding session by ID; reviewers never fix code.
+- The owner approves each task start, decides on findings, and performs every commit and merge. A PASS from any agent is advice only.
