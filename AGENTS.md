@@ -1,5 +1,7 @@
 # Carnelian Academy repository instructions
 
+These rules apply to both Codex and Claude Code. `CLAUDE.md` imports this file; keep the rules here.
+
 ## Scope and architecture
 
 - Work only inside this repository and on the requested milestone/task. Stop at its review boundary; do not start the next task automatically.

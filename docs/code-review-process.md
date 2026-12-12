@@ -2,6 +2,8 @@
 
 ## Invoke Code Guardian
 
+### Codex
+
 Open this repository in Codex from VS Code. Use a separate reviewer session from the implementation session. In Codex CLI or the IDE extension, type `$` and select `carnelian-code-guardian`, or use `/skills`. Send this prompt:
 
 ```text
@@ -9,6 +11,20 @@ $carnelian-code-guardian Review M01-T01 against docs/milestones/M01.md and its a
 ```
 
 Codex discovers repository skills under `.agents/skills`. If the new skill does not appear, restart Codex. As a fallback, explicitly ask Codex to read and follow `.agents/skills/carnelian-code-guardian/SKILL.md` for this review. Discovery and invocation are documented in the [official OpenAI skill guide](https://learn.chatgpt.com/docs/build-skills).
+
+### Claude Code
+
+Open this repository in Claude Code (for example, the VS Code extension) and start a **new session** that did not implement or remediate the work under review. Type `/carnelian-code-guardian` followed by the same request:
+
+```text
+/carnelian-code-guardian Review M01-T01 against docs/milestones/M01.md and its approved acceptance criteria. Review staged, unstaged, and untracked changes against HEAD. Do not change application code. Report findings, commands, test results, limitations, and a final recommendation.
+```
+
+Claude Code loads the skill from `.claude/skills/carnelian-code-guardian/SKILL.md`. That file is a thin entry point: it directs Claude to follow `.agents/skills/carnelian-code-guardian/SKILL.md`, so both tools use the same review rules. It runs only when typed; Claude does not start it on its own. If the command does not appear, restart the session. As a fallback, ask Claude to read and follow `.agents/skills/carnelian-code-guardian/SKILL.md` for this review. `CLAUDE.md` imports `AGENTS.md`, so the repository rules apply in every Claude Code session.
+
+For a re-review, use the re-review prompt below with `/carnelian-code-guardian` in place of `$carnelian-code-guardian`.
+
+### Both tools
 
 The skill is an instruction-based workflow, not an enforced filesystem sandbox or an autonomous background service. Use read-only execution permissions where available. It needs no additional software or dependency installation.
 
