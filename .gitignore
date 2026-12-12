@@ -12,6 +12,9 @@ coverage/
 *.coverage
 *.coveragexml
 
+# Local verification reports (scripts/verify-m01.ps1)
+/artifacts/
+
 # React / Vite / Node
 node_modules/
 dist/

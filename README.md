@@ -4,7 +4,7 @@ Local-first Enrollment & Billing Management System V1 for a preschool and elemen
 
 ## Current scope
 
-M01-T01 provides the backend API foundation. M01-T02 adds the SQL Server Express / EF Core 8 database foundation (empty DbContext, baseline migration, database health endpoint). M01-T03 adds a React + Vite + TypeScript frontend shell (completed and approved for local development only; PPG-001 remains OPEN and BLOCKING for production). M01-T04 connects the dashboard to the existing health endpoints and adds a Development-only CORS policy (completed and approved for local development only). Milestone M01 is **in progress**. Enrollment, billing, payments, authentication, business tables, and frontend business screens are not implemented.
+M01-T01 provides the backend API foundation. M01-T02 adds the SQL Server Express / EF Core 8 database foundation (empty DbContext, baseline migration, database health endpoint). M01-T03 adds a React + Vite + TypeScript frontend shell (completed and approved for local development only; PPG-001 remains OPEN and BLOCKING for production). M01-T04 connects the dashboard to the existing health endpoints and adds a Development-only CORS policy (completed and approved for local development only). M01-T05 adds a local verification runner, `scripts/verify-m01.ps1` (remediated after review, awaiting final independent Code Guardian verification). Milestone M01 is **in progress**. Enrollment, billing, payments, authentication, business tables, and frontend business screens are not implemented.
 
 ## Structure
 
@@ -16,6 +16,9 @@ backend/
   CarnelianAcademy.Tests/     xUnit integration tests using WebApplicationFactory
 frontend/
   carnelian-academy-web/      React + Vite + TypeScript application shell (see "Frontend")
+scripts/
+  verify-m01.ps1              local verification runner (see "Verification runner")
+  tests/verify-m01.Tests.ps1  automated tests for the runner
 docs/
   architecture.md
   decisions.md
@@ -150,6 +153,80 @@ Remove-Item Env:CARNELIAN_LOCAL_SQL_TESTS
 
 Without the variable, that test is reported as skipped.
 
+## Verification runner (M01-T05)
+
+`scripts/verify-m01.ps1` runs every M01 quality check in one command and writes a JSON report. Use it before asking for a review and before committing.
+
+Prerequisites: Windows PowerShell 5.1 (included with Windows) or later; Node.js and npm (see "Frontend"); the patched .NET 8 installation at `%LOCALAPPDATA%\Microsoft\CarnelianDotnet8` (see "Local setup"); network access for `npm audit` and the NuGet vulnerability scan. Run `npm install` once in `frontend/carnelian-academy-web` first. The runner does not need administrator rights. It installs nothing.
+
+From the repository root, in any PowerShell terminal:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-m01.ps1                   # default checks
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-m01.ps1 -IncludeLocalSql  # also the local SQL Server test
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-m01.ps1 -ContinueOnFailure
+```
+
+`-ExecutionPolicy Bypass` applies only to that one PowerShell process. You do not need to select the patched .NET installation first: the runner sets `DOTNET_ROOT`, `DOTNET_ROOT_X64`, and `PATH` for its own process only and restores them before it exits. It also corrects a lower-case drive letter in the working directory, so the Vitest issue described under "Frontend" does not occur.
+
+The runner works in four stages, in this order. It stops at the first failed check unless you pass `-ContinueOnFailure`.
+
+| Stage | Checks |
+| --- | --- |
+| Environment preflight | PowerShell version; frontend folder, `package.json`, `package-lock.json`, solution, and test project exist; `node` and `npm` on PATH; `dotnet.exe` in the patched installation, selected first on PATH, SDK 8.0.x, and Microsoft.NETCore.App / Microsoft.AspNetCore.App 8.0.34 from that installation |
+| Frontend (in `frontend/carnelian-academy-web`) | `npm run lint`, `npm run test:run`, `npm run build`, `npm audit --audit-level=low`, `npm audit --omit=dev --audit-level=low` |
+| Backend (in the repository root) | `dotnet restore backend/CarnelianAcademy.sln`, `dotnet build ... --no-restore`, `dotnet test ... --no-build --no-restore`, `dotnet list ... package --vulnerable --include-transitive --format json` |
+| Local SQL Server (optional) | Only with `-IncludeLocalSql`: the existing read-only `LocalSqlServerIntegrationTests` test with `CARNELIAN_LOCAL_SQL_TESTS=1` |
+
+Default and SQL behavior:
+
+- By default the SQL stage is reported as `SKIPPED`. The runner clears `CARNELIAN_LOCAL_SQL_TESTS` for its backend tests, even if your terminal has it set, so the default run never uses SQL Server.
+- With `-IncludeLocalSql`, the runner uses the existing Development connection string. It does not create or change databases and does not apply migrations. The check fails if the test fails, or if it was skipped or not found.
+
+The runner never runs `npm audit fix`, changes dependencies, applies migrations, starts development servers, or commits or pushes.
+
+Each check prints `[PASS]`, `[FAIL]`, `[SKIPPED]`, or `[NOT RUN]`. `NOT RUN` means the check did not run: an earlier failure stopped the run (`Not run: an earlier check failed.`), or a prerequisite did not pass (`Not run: Prerequisite failed (...)`). The overall result is `PASS` only if every check that ran passed. A failure in the optional SQL check, when requested, makes the result `FAIL`.
+
+With `-ContinueOnFailure`, later independent checks still run, but the overall result stays `FAIL`. Checks that depend on a failed check never run, even with `-ContinueOnFailure`:
+
+- Backend Build and the NuGet scan need Restore.
+- Backend Tests and the optional SQL check need Build.
+
+So `dotnet test --no-build` can never report a `PASS` against binaries left over from an earlier build. A preflight failure always stops the run.
+
+The NuGet scan fails if any package is vulnerable, even though `dotnet list package` itself exits with 0. It also fails if the command exits non-zero (for example, an unreachable package source), if it reports any error or warning diagnostic, or if it used no remote (`http`/`https`) package source. In each of those cases the advisory data may be incomplete, so the scan is never reported clean.
+
+Both npm audits pass `--audit-level=low` explicitly. A command-line option takes precedence over `npm_config_audit_level` and any `.npmrc` setting, so a permissive user or global audit level cannot make npm exit with 0 while vulnerabilities exist. As a second safeguard, an audit check fails if npm reports any vulnerability, even when npm exits with 0, and fails if its output has no recognizable summary line. The report keeps the command's exit code separately from the check result, so you can see which rule failed the check.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | PASS: every check that ran passed |
+| 1 | FAIL: at least one check failed, or the runner stopped because of an unexpected error |
+| 2 | FAIL: environment preflight failed (missing tool, path, or patched .NET runtime) |
+| 3 | FAIL: all checks passed, but the JSON report could not be written |
+
+The report is written to `artifacts/verification/m01-latest.json`, which Git ignores. Use `-ReportPath` to write it elsewhere. Each run overwrites it. The report contains a schema version, the UTC timestamp, task `M01-T05`, the Git branch and commit, whether the working tree was clean, tool versions, and each stage and check. Each check records its result, exit code, and duration. When the command's output can be read, it also records test or vulnerability counts, for failed checks as well as passed ones. npm audit counts include a per-severity breakdown when npm prints one. A count that cannot be read is left out, never guessed. Counts never change a failed exit code into `PASS`. The timestamp is formatted culture-independently. The report deliberately contains no command output, environment variable values, connection strings, or absolute paths. Inspect it with:
+
+```powershell
+$report = Get-Content artifacts/verification/m01-latest.json -Raw | ConvertFrom-Json
+$report.result; $report.counts
+$report.stages | ForEach-Object { $_.checks } | Format-Table name, result, exitCode, durationMs
+```
+
+Run the runner's own tests with `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/verify-m01.Tests.ps1`. The tests use a temporary fake repository and fake `node`, `npm`, and `dotnet` executables compiled locally with `Add-Type`. They make no real builds, network calls, or SQL Server connections. They cover command order, stop and continue behavior, prerequisite handling after Restore or Build failures, the optional SQL check's metadata, failure counts, the npm audit threshold (permissive `npm_config_audit_level` values, vulnerabilities reported with exit code 0 or 1, and unreadable output, for both audits), NuGet error and warning diagnostics, NuGet output without valid JSON or with no projects, test output without a summary, evaluator exceptions, missing tools and paths, unexpected errors and which stages the report then contains, culture-independent timestamps, report write failures, environment restoration, and the structure of every report produced.
+
+Limitations:
+
+- Windows only (Windows PowerShell 5.1 or later).
+- The audits need network access. An unreachable registry or NuGet source reports `FAIL`, not `PASS`.
+- Any NuGet warning or error diagnostic fails the vulnerability scan, even a harmless one, because advisory data may be incomplete.
+- An unexpected runner error (outside any single check) stops the run. The report then lists only the stages reached so far; later stages are left out of the report. `unexpectedError` is `true`, the overall result stays `FAIL`, and the exit code is 1.
+- The runner checks the patched .NET installation path and the 8.0.34 runtimes. It does not verify the SDK download checksum again.
+- No browser, HTTPS certificate, or end-to-end checks are included; see "Frontend/API integration" for the manual checks.
+- It is not a CI pipeline. GitHub Actions and deployment are out of scope for M01-T05.
+
+Future milestones can reuse the pattern: copy the script, or add stages to it, keeping explicit working directories, recorded exit codes, opt-in switches for checks that need local services, and a report with counts only.
+
 ## Configuration and security
 
 ASP.NET Core loads `appsettings.json`, then `appsettings.{Environment}.json`, user secrets (Development), environment variables, and command-line overrides. Launch profiles set Development locally; deployments should use Production. Production uses generic Problem Details for unhandled exceptions and HSTS; configure HTTPS endpoints/certificates for deployment. Restrict `AllowedHosts` to deployment hostnames before exposing the service beyond the local machine.
@@ -162,7 +239,7 @@ Do not put secrets, credentials, student data, or local certificates in source c
 
 | Component | Version |
 | --- | --- |
-| Node.js | 24.14.0 verified; supported range `^22.13.0` or `^24.0.0` (`engines` in package.json) |
+| Node.js | 24.23.0 verified; supported range `^22.13.0` or `^24.0.0` (`engines` in package.json) |
 | npm | 11.16.0 verified |
 | React / React DOM | 19.3.1 |
 | Vite / @vitejs/plugin-react | 8.3.8 / 6.3.0 |
@@ -254,7 +331,7 @@ The browser treats `http://localhost:5173` and `https://localhost:7159` as diffe
   ```
 
   The variable applies only to that terminal session; remove it with `Remove-Item Env:Cors__DevelopmentFrontendOrigins__0`. The API project has no `UserSecretsId`, so `dotnet user-secrets` is not a supported way to override this setting.
-- Each origin must be `http`/`https` on `localhost`, `127.0.0.1`, or `[::1]`, with no path, query, fragment, credentials, or wildcard. An invalid entry stops the API at startup without echoing the value. LAN addresses and other hosts are rejected.
+- Each origin must be `http`/`https` on `localhost`, `127.0.0.1`, or `[::1]`, with no path, query, fragment, credentials, or wildcard. A port and a trailing slash are optional. An invalid entry stops the API at startup without echoing the value. LAN addresses and other hosts are rejected.
 - The policy exposes GET responses to configured origins and handles OPTIONS preflights requesting GET. Actual non-GET responses receive no allow-origin header. The policy grants no credential permission or wildcard origin. CORS governs browser response access. Server-side routing and authorization remain separate.
 - The Development policy is inactive in Production and other non-Development environments, even if the setting is present.
 

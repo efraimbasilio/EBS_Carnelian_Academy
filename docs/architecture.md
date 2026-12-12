@@ -2,7 +2,7 @@
 
 ## Scope
 
-V1 is a local-first school management application for approximately 300 students. Its planned modules are Student Information and Enrollment Management, and Billing and Collections Management. M01-T01 established a running API and integration testing infrastructure. M01-T02 adds the database foundation without business entities. M01-T03 adds a frontend application shell. M01-T04 connects the frontend to the existing health endpoints, with a Development-only CORS policy.
+V1 is a local-first school management application for approximately 300 students. Its planned modules are Student Information and Enrollment Management, and Billing and Collections Management. M01-T01 established a running API and integration testing infrastructure. M01-T02 adds the database foundation without business entities. M01-T03 adds a frontend application shell. M01-T04 connects the frontend to the existing health endpoints, with a Development-only CORS policy. M01-T05 adds a local verification runner that runs all frontend and backend checks in one command.
 
 ## Backend
 
@@ -31,6 +31,22 @@ Schema changes use EF Core migrations in `Data/Migrations`, applied explicitly w
 The separate xUnit project references the API and uses WebApplicationFactory with its in-memory TestServer. `TestHost` supplies a synthetic connection string pointing at a closed local port, so tests never reach a real database. Endpoint tests either replace `IDatabaseConnectivityCheck` with a stub or exercise the real EF Core check against the unreachable address to confirm the 503 response discloses nothing sensitive. An opt-in test (`CARNELIAN_LOCAL_SQL_TESTS=1`) verifies read-only connectivity to the local development database.
 
 `EfCoreDatabaseConnectivityCheckTests` exercise the real EF Core SQL Server provider. Cancellation during the check is triggered deterministically from a `DbConnectionInterceptor` while EF Core opens the connection. This covers cancellation inside the EF Core operation at the connection-opening boundary, but not cancellation at an arbitrary point inside SqlClient's network handshake, which cannot be timed deterministically in a unit test; that path was observed only in the manual probes above. Probes confirmed that EF Core (8.0.10 and 8.0.34) converts an exception thrown while opening the connection into a `false` result (with or without cancellation), so the branch that wraps a non-cancellation exception is defensive and not uniquely exercised by these tests.
+
+### Local verification runner (M01-T05)
+
+`scripts/verify-m01.ps1` is a single Windows PowerShell 5.1 script with no module or framework dependency. It runs four stages in a fixed order: environment preflight, frontend, backend, and an optional local SQL Server stage. Each external command runs through one helper. The helper sets an explicit repository-relative working directory, streams the output to the console, records the real exit code and duration, and keeps the output in memory only. Small evaluators read that in-memory output for counts: Vitest and xUnit test totals, npm audit totals (with a per-severity breakdown when npm prints one), and the NuGet JSON scan. Evaluators run for failed checks too, so a failure still records any counts that can be read. An evaluator can turn an exit-code pass into a failure, but never a failure into a pass. Output that cannot be evaluated is treated as a failure, without recording the exception text. A pass becomes a failure in these cases:
+
+- `npm audit` reports any vulnerability, or prints no recognizable summary, with exit code 0. Both audits also pass `--audit-level=low` explicitly, so a permissive `npm_config_audit_level` or `.npmrc` setting cannot lower the threshold.
+- `dotnet list package` reports a vulnerable NuGet package with exit code 0.
+- A test run prints no readable test summary.
+- The NuGet scan reports any error or warning diagnostic, or used no remote package source, so advisory data may be incomplete.
+- An opt-in SQL test was skipped or not found.
+
+Each check can name prerequisite checks that must have passed in the same run. Backend Build and the NuGet scan need Restore. Backend Tests and the SQL check need Build. A check with an unmet prerequisite is recorded `NOT_RUN` ("Prerequisite failed"), even with `-ContinueOnFailure`. So `--no-restore` and `--no-build` never reuse stale assets or binaries.
+
+The runner selects the patched .NET installation by setting `DOTNET_ROOT`, `DOTNET_ROOT_X64`, and `PATH` for its own process. It clears `CARNELIAN_LOCAL_SQL_TESTS` for the default backend tests and sets it only for the filtered SQL test. All of these variables are restored in a `finally` block. A failed check stops later checks unless `-ContinueOnFailure` is given; a preflight failure always stops them. Exit codes are 0 (PASS), 1 (a check failed or an unexpected error occurred), 2 (preflight failed), and 3 (report not written). After an unexpected error the report lists only the stages reached, sets `unexpectedError` to `true`, and the result stays FAIL. The JSON report (schema version 1) goes to the Git-ignored `/artifacts/verification/` folder and contains results, exit codes, durations, counts, tool versions, and Git branch/commit only. Its UTC timestamp is formatted with the invariant culture.
+
+`scripts/tests/verify-m01.Tests.ps1` tests the runner in child PowerShell processes against a temporary fake repository. One small fake executable, compiled with `Add-Type`, plays `node`, `npm`, and `dotnet`. It logs each call and fails on request, so the tests check command order, exit codes, stop and continue behavior, prerequisite handling, SQL opt-in and its metadata, failure counts, the npm audit threshold, unreadable or incomplete output, evaluator exceptions, NuGet diagnostics, unexpected errors and the stages they omit, culture-independent timestamps, report content and structure, missing tools and paths, and environment restoration. A future CI pipeline could call the same script; none is configured in M01.
 
 ## Frontend
 
@@ -78,7 +94,7 @@ Tests use Vitest with jsdom and React Testing Library, querying by role and acce
 
 ## Deferred components
 
-Domain models, business tables, enrollment, billing, payments, authentication, frontend business screens, routing, a general-purpose API client (authentication, interceptors, retries), status polling, production CORS/deployment configuration, and automated browser end-to-end tests are deferred. Keep the initial single-API structure until real module requirements justify further separation.
+Domain models, business tables, enrollment, billing, payments, authentication, frontend business screens, routing, a general-purpose API client (authentication, interceptors, retries), status polling, production CORS/deployment configuration, automated browser end-to-end tests, and CI pipelines (for example GitHub Actions) are deferred. Keep the initial single-API structure until real module requirements justify further separation.
 
 
 ## Development exception and production gate
